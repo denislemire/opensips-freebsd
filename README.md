@@ -59,8 +59,10 @@ service opensips start
 ```
 
 `main` publishes into the shared SeaweedFS bucket `ehws-freebsd-packages`
-(same catalogue as kubelogin / circleci-runner). CI **merges** with existing
-`All/*.pkg` before `pkg repo` so sibling packages are not wiped.
+(same catalogue as kubelogin / circleci-runner). Publish downloads only the
+tiny `packagesite.pkg` / `data.pkg` metadata (~1KB), merges this package’s
+entry, and uploads **this** `.pkg` plus the index — it does **not** pull
+sibling package blobs.
 
 ### From a local artifact
 
@@ -83,9 +85,9 @@ Uses the EhWS KubeVirt FreeBSD machine executor:
 | Image | `freebsd-15.1:current` |
 | Resource class | `freebsd.medium` |
 
-Workflow: pull existing `packages.ehws` → build `.pkg` → assemble merged repo
-index → (on `main`) publish to SeaweedFS. Artifacts under
-`opensips-freebsd-packages` and `packages`.
+Workflow: build `.pkg` + solo catalogue entry → (on `main`) merge remote
+packagesite/data (~1KB) and upload this package only. Artifacts under
+`opensips-freebsd-packages`.
 
 ## Notes
 
