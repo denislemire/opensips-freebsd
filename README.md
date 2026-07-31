@@ -39,6 +39,31 @@ TLS pulls in `proto_tls`, `proto_wss`, `tls_mgm`, and `tls_openssl` (base OpenSS
 
 ## Install / rc.conf
 
+### From EhWS pkg repo (Inferno / FreeBSD 15 amd64)
+
+```sh
+# /usr/local/etc/pkg/repos/ehws.conf
+ehws: {
+  url: "https://packages.ehws.generic.business/${ABI}/latest",
+  enabled: yes,
+  priority: 10,
+  signature_type: "NONE"
+}
+```
+
+```sh
+sudo pkg update
+sudo pkg install opensips
+sysrc opensips_enable=YES
+service opensips start
+```
+
+`main` publishes into the shared SeaweedFS bucket `ehws-freebsd-packages`
+(same catalogue as kubelogin / circleci-runner). CI **merges** with existing
+`All/*.pkg` before `pkg repo` so sibling packages are not wiped.
+
+### From a local artifact
+
 ```sh
 pkg add ./dist/opensips-*.pkg
 sysrc opensips_enable=YES
@@ -58,8 +83,9 @@ Uses the EhWS KubeVirt FreeBSD machine executor:
 | Image | `freebsd-15.1:current` |
 | Resource class | `freebsd.medium` |
 
-The job runs `scripts/ci-package.sh` and `store_artifacts` under
-`opensips-freebsd-packages`.
+Workflow: pull existing `packages.ehws` → build `.pkg` → assemble merged repo
+index → (on `main`) publish to SeaweedFS. Artifacts under
+`opensips-freebsd-packages` and `packages`.
 
 ## Notes
 

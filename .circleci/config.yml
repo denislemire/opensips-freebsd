@@ -1,6 +1,55 @@
 version: 2.1
 
+# EhWS CircleCI Server
+# - pull-existing-pkg-repo: Linux + 1Password — download sibling .pkgs from packages.ehws
+# - build-opensips-pkg: freebsd.medium — make package + merge pkg repo index
+# - publish-pkg-repo: Linux — aws s3 sync merged tree to SeaweedFS
+#
+# Context: ehws-1password-secrets (OP_SERVICE_ACCOUNT_TOKEN)
+# 1Password: Generic vault item ij4l64r7jg5j3zqjtyb5u26fo4
+
+orbs:
+  onepassword: onepassword/secrets@1
+
 jobs:
+  pull-existing-pkg-repo:
+    docker:
+      - image: cimg/aws:2025.01
+    resource_class: small
+    environment:
+      AWS_ACCESS_KEY_ID: op://wgx2rapwlzs4rtuk3wa57u4jdu/ij4l64r7jg5j3zqjtyb5u26fo4/s3AccessKey
+      AWS_SECRET_ACCESS_KEY: op://wgx2rapwlzs4rtuk3wa57u4jdu/ij4l64r7jg5j3zqjtyb5u26fo4/s3SecretKey
+      PKG_S3_BUCKET: ehws-freebsd-packages
+      PKG_S3_ENDPOINT: https://s3-seaweedfs.ehws.generic.business
+    steps:
+      - checkout
+      - run:
+          name: Install unzip (onepassword CLI)
+          command: |
+            set -euo pipefail
+            sudo apt-get update
+            sudo apt-get install -y unzip
+      - onepassword/install-cli:
+          version: "2.34.1"
+          path: /usr/local/bin
+      - run:
+          name: Verify op CLI
+          command: |
+            set -euo pipefail
+            command -v op
+            op --version
+            echo 'export PATH="/usr/local/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: Pull existing pkg repo All/
+          shell: op run -- /bin/bash
+          command: |
+            chmod +x scripts/ci-pull-pkg-repo.sh
+            ./scripts/ci-pull-pkg-repo.sh
+      - persist_to_workspace:
+          root: .
+          paths:
+            - pkgrepo-existing
+
   build-opensips-pkg:
     # EhWS KubeVirt FreeBSD executor (matches Inferno 15.1-RELEASE).
     # See ehws-infra .cursor/rules/circleci-executor-classes.mdc
@@ -9,6 +58,8 @@ jobs:
     resource_class: freebsd.medium
     steps:
       - checkout
+      - attach_workspace:
+          at: .
       - run:
           name: Seed github.com SSH known_hosts (hardcoded)
           command: |
@@ -55,11 +106,76 @@ jobs:
             export PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
             ./scripts/ci-package.sh
             ls -la dist/
+      - run:
+          name: Assemble merged pkg repo
+          command: |
+            set -eux
+            export PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+            PKG="$(ls -1 dist/opensips-*.pkg | head -1)"
+            test -n "${PKG}"
+            ./scripts/ci-assemble-pkg-repo.sh opensips "${PKG}"
       - store_artifacts:
           path: dist
           destination: opensips-freebsd-packages
+      - store_artifacts:
+          path: pkgrepo-publish
+          destination: packages
+      - persist_to_workspace:
+          root: .
+          paths:
+            - pkgrepo-publish
+            - scripts/ci-publish-pkg-repo.sh
+
+  publish-pkg-repo:
+    docker:
+      - image: cimg/aws:2025.01
+    resource_class: small
+    environment:
+      AWS_ACCESS_KEY_ID: op://wgx2rapwlzs4rtuk3wa57u4jdu/ij4l64r7jg5j3zqjtyb5u26fo4/s3AccessKey
+      AWS_SECRET_ACCESS_KEY: op://wgx2rapwlzs4rtuk3wa57u4jdu/ij4l64r7jg5j3zqjtyb5u26fo4/s3SecretKey
+      PKG_S3_BUCKET: ehws-freebsd-packages
+      PKG_S3_ENDPOINT: https://s3-seaweedfs.ehws.generic.business
+    steps:
+      - attach_workspace:
+          at: .
+      - run:
+          name: Install unzip (onepassword CLI)
+          command: |
+            set -euo pipefail
+            sudo apt-get update
+            sudo apt-get install -y unzip
+      - onepassword/install-cli:
+          version: "2.34.1"
+          path: /usr/local/bin
+      - run:
+          name: Verify op CLI
+          command: |
+            set -euo pipefail
+            command -v op
+            op --version
+            echo 'export PATH="/usr/local/bin:$PATH"' >> "$BASH_ENV"
+      - run:
+          name: Publish pkg repo to SeaweedFS
+          shell: op run -- /bin/bash
+          command: |
+            chmod +x scripts/ci-publish-pkg-repo.sh
+            ./scripts/ci-publish-pkg-repo.sh
 
 workflows:
   build-opensips-pkg:
     jobs:
-      - build-opensips-pkg
+      - pull-existing-pkg-repo:
+          context:
+            - ehws-1password-secrets
+      - build-opensips-pkg:
+          requires:
+            - pull-existing-pkg-repo
+      - publish-pkg-repo:
+          requires:
+            - build-opensips-pkg
+          context:
+            - ehws-1password-secrets
+          filters:
+            branches:
+              only:
+                - main
