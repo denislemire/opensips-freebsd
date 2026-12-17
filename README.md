@@ -1,7 +1,7 @@
 # OpenSIPS FreeBSD port (4.0)
 
-Out-of-tree FreeBSD port for [OpenSIPS](https://www.opensips.org/) **4.0.0**,
-built on EhWS CircleCI (`freebsd.medium` / `freebsd-15.1:current`) and stored
+Out-of-tree FreeBSD port for [OpenSIPS](https://www.opensips.org/) **4.0.3**,
+built on EhWS CircleCI (`freebsd.pkg-large-demand` / `freebsd-16-current`) and stored
 as a `.pkg` artifact.
 
 Maintainer: Denis Lemire `<denis@lemire.name>`
@@ -19,7 +19,7 @@ net/opensips/          FreeBSD port (OPTIONS / make config / make menuconfig)
     Makefile.conf      OpenSIPS module exclude/include template
     opensips.in        rc.d script (sysrc / service opensips)
     opensips.cfg.sample
-scripts/ci-package.sh  CI helper: sparse ports tree + make package
+scripts/ci-package.sh  CI helper: pinned ports tree + make package
 .circleci/config.yml
 ```
 
@@ -39,7 +39,7 @@ TLS pulls in `proto_tls`, `proto_wss`, `tls_mgm`, and `tls_openssl` (base OpenSS
 
 ## Install / rc.conf
 
-### From EhWS pkg repo (Inferno / FreeBSD 15 amd64)
+### From EhWS pkg repo (FreeBSD 16 amd64)
 
 ```sh
 # /usr/local/etc/pkg/repos/ehws.conf
@@ -58,9 +58,9 @@ sysrc opensips_enable=YES
 service opensips start
 ```
 
-`main` publishes into the shared SeaweedFS bucket `ehws-freebsd-packages`
-(same catalogue as kubelogin / circleci-runner). CI **merges** with existing
-`All/*.pkg` before `pkg repo` so sibling packages are not wiped.
+On `main`, CI publishes to the shared FreeBSD 16 amd64 `latest` catalog.
+It preserves other packages in that catalog and leaves FreeBSD 15 unchanged.
+The catalog is unsigned. Enable it only if you trust the internal HTTPS server.
 
 ### From a local artifact
 
@@ -80,19 +80,18 @@ Uses the EhWS KubeVirt FreeBSD machine executor:
 
 | Field | Value |
 |-------|--------|
-| Image | `freebsd-15.1:current` |
-| Resource class | `freebsd.medium` |
+| Image | `freebsd-16-current` |
+| Resource class | `freebsd.pkg-large-demand` |
 
-Workflow: pull existing `packages.ehws` → build `.pkg` → assemble merged repo
-index → (on `main`) publish to SeaweedFS. Artifacts under
-`opensips-freebsd-packages` and `packages`.
+Every branch builds the package against a pinned Ports Collection, verifies
+its version and ABI, installs it and checks `opensips -V`. Download the tested
+package from the `opensips-freebsd-packages` artifacts. Only the publish job
+on `main` uses the `ehws-1password-secrets` context. It runs in the shared
+`denislemire/ehws-freebsd-16-latest` serial group.
 
 ## Notes
 
 - Upstream `packaging/freebsd` is historical; this port follows the last
   official FreeBSD `net/opensips` (3.0.2, deleted 2020) patterns, refreshed
   for 4.0 OPTIONS and module names.
-- Distfile is the GitHub `4.0.0` tag (opensips.org `/pub/opensips/4.0.0/`
-  currently only publishes ChangeLog).
-- UIDs/GIDs `opensips` (364) are seeded by the CI script when missing from
-  the ports tree.
+- The distfile comes from the upstream [4.0.3 tag](https://github.com/OpenSIPS/opensips/tree/4.0.3).
