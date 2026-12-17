@@ -1,181 +1,55 @@
 version: 2.1
 
-# EhWS CircleCI Server
-# - pull-existing-pkg-repo: Linux + 1Password — download sibling .pkgs from packages.ehws
-# - build-opensips-pkg: freebsd.medium — make package + merge pkg repo index
-# - publish-pkg-repo: Linux — aws s3 sync merged tree to SeaweedFS
-#
-# Context: ehws-1password-secrets (OP_SERVICE_ACCOUNT_TOKEN)
-# 1Password: Generic vault item ij4l64r7jg5j3zqjtyb5u26fo4
-
-orbs:
-  onepassword: onepassword/secrets@1
+executors:
+  freebsd:
+    machine:
+      image: freebsd-16-current
+    resource_class: freebsd.pkg-large-demand
 
 jobs:
-  pull-existing-pkg-repo:
-    docker:
-      - image: cimg/aws:2025.01
-    resource_class: small
-    environment:
-      AWS_ACCESS_KEY_ID: op://wgx2rapwlzs4rtuk3wa57u4jdu/ij4l64r7jg5j3zqjtyb5u26fo4/s3AccessKey
-      AWS_SECRET_ACCESS_KEY: op://wgx2rapwlzs4rtuk3wa57u4jdu/ij4l64r7jg5j3zqjtyb5u26fo4/s3SecretKey
-      PKG_S3_BUCKET: ehws-freebsd-packages
-      PKG_S3_ENDPOINT: https://s3-seaweedfs.ehws.generic.business
-    steps:
-      - checkout
-      - run:
-          name: Install unzip (onepassword CLI)
-          command: |
-            set -euo pipefail
-            sudo apt-get update
-            sudo apt-get install -y unzip
-      - onepassword/install-cli:
-          version: "2.34.1"
-          path: /usr/local/bin
-      - run:
-          name: Verify op CLI
-          command: |
-            set -euo pipefail
-            command -v op
-            op --version
-            echo 'export PATH="/usr/local/bin:$PATH"' >> "$BASH_ENV"
-      - run:
-          name: Pull existing pkg repo All/
-          shell: op run -- /bin/bash
-          command: |
-            chmod +x scripts/ci-pull-pkg-repo.sh
-            ./scripts/ci-pull-pkg-repo.sh
-      - persist_to_workspace:
-          root: .
-          paths:
-            - pkgrepo-existing
-
   build-opensips-pkg:
-    # EhWS KubeVirt FreeBSD executor (matches Inferno 15.1-RELEASE).
-    # See ehws-infra .cursor/rules/circleci-executor-classes.mdc
-    machine:
-      image: freebsd-15.1:current
-    resource_class: freebsd.medium
+    executor: freebsd
     steps:
       - checkout
-      - attach_workspace:
-          at: .
-      - run:
-          name: Seed github.com SSH known_hosts (hardcoded)
-          command: |
-            set -eux
-            export PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-            # Sampled 2026-07-18 from ssh-keyscan github.com; fingerprints match
-            # https://docs.github.com/.../githubs-ssh-key-fingerprints
-            #   RSA     SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s
-            #   ECDSA   SHA256:p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM
-            #   ED25519 SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU
-            # Temporary until FreeBSD AMI / KubeVirt image bakes these in.
-            mkdir -p "${HOME}/.ssh"
-            chmod 700 "${HOME}/.ssh"
-            # printf (not heredoc): CircleCI config v2.1 treats angle-bracket
-            # pairs as parameter syntax, so avoid shell heredocs in command blocks.
-            printf '%s\n' \
-              'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' \
-              'github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=' \
-              'github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=' \
-              > "${HOME}/.ssh/known_hosts"
-            chmod 644 "${HOME}/.ssh/known_hosts"
-            # System-wide too (sudo git / root may not see $HOME/.ssh)
-            sudo mkdir -p /etc/ssh
-            sudo cp "${HOME}/.ssh/known_hosts" /etc/ssh/ssh_known_hosts
-            sudo chmod 644 /etc/ssh/ssh_known_hosts
-            ssh-keygen -lf "${HOME}/.ssh/known_hosts"
       - run:
           name: Install packaging prerequisites
           command: |
-            set -eux
-            export PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-            sudo pkg update -f
-            sudo pkg install -y git gmake bison flex pkgconf ca_root_nss \
-              coreutils gtar bash \
-              libmicrohttpd mysql84-client postgresql18-client
-            chmod +x scripts/*.sh
-            test -f net/opensips/Makefile
-            test -f net/opensips/files/opensips.in
+            sudo env IGNORE_OSVERSION=yes pkg install -y git gmake bison flex pkgconf ca_root_nss \
+              coreutils gtar bash libmicrohttpd mysql84-client postgresql18-client
       - run:
-          name: Build FreeBSD package (fail-closed)
-          no_output_timeout: 60m
-          command: |
-            set -eux
-            export PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-            ./scripts/ci-package.sh
-            ls -la dist/
-      - run:
-          name: Assemble merged pkg repo
-          command: |
-            set -eux
-            export PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
-            PKG="$(ls -1 dist/opensips-*.pkg | head -1)"
-            test -n "${PKG}"
-            ./scripts/ci-assemble-pkg-repo.sh opensips "${PKG}"
+          name: Build and test the OpenSIPS package
+          no_output_timeout: 30m
+          command: sh scripts/ci-package.sh
       - store_artifacts:
           path: dist
           destination: opensips-freebsd-packages
-      - store_artifacts:
-          path: pkgrepo-publish
-          destination: packages
       - persist_to_workspace:
           root: .
           paths:
-            - pkgrepo-publish
-            - scripts/ci-publish-pkg-repo.sh
+            - dist
 
   publish-pkg-repo:
-    docker:
-      - image: cimg/aws:2025.01
-    resource_class: small
-    environment:
-      AWS_ACCESS_KEY_ID: op://wgx2rapwlzs4rtuk3wa57u4jdu/ij4l64r7jg5j3zqjtyb5u26fo4/s3AccessKey
-      AWS_SECRET_ACCESS_KEY: op://wgx2rapwlzs4rtuk3wa57u4jdu/ij4l64r7jg5j3zqjtyb5u26fo4/s3SecretKey
-      PKG_S3_BUCKET: ehws-freebsd-packages
-      PKG_S3_ENDPOINT: https://s3-seaweedfs.ehws.generic.business
+    executor: freebsd
     steps:
+      - checkout
       - attach_workspace:
           at: .
       - run:
-          name: Install unzip (onepassword CLI)
+          name: Publish tested package to the shared FreeBSD 16 catalog
           command: |
-            set -euo pipefail
-            sudo apt-get update
-            sudo apt-get install -y unzip
-      - onepassword/install-cli:
-          version: "2.34.1"
-          path: /usr/local/bin
-      - run:
-          name: Verify op CLI
-          command: |
-            set -euo pipefail
-            command -v op
-            op --version
-            echo 'export PATH="/usr/local/bin:$PATH"' >> "$BASH_ENV"
-      - run:
-          name: Publish pkg repo to SeaweedFS
-          shell: op run -- /bin/bash
-          command: |
-            chmod +x scripts/ci-publish-pkg-repo.sh
-            ./scripts/ci-publish-pkg-repo.sh
+            set -eu
+            sudo env IGNORE_OSVERSION=yes pkg install -y py312-awscli2 1password-client2
+            sh .circleci/publish.sh "$PWD"/dist/opensips-*.pkg
 
 workflows:
   build-opensips-pkg:
     jobs:
-      - pull-existing-pkg-repo:
-          context:
-            - ehws-1password-secrets
-      - build-opensips-pkg:
-          requires:
-            - pull-existing-pkg-repo
+      - build-opensips-pkg
       - publish-pkg-repo:
           requires:
             - build-opensips-pkg
-          context:
-            - ehws-1password-secrets
+          context: ehws-1password-secrets
+          serial-group: denislemire/ehws-freebsd-16-latest
           filters:
             branches:
-              only:
-                - main
+              only: main

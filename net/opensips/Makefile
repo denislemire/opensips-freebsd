@@ -1,7 +1,6 @@
 PORTNAME=		opensips
-DISTVERSION=		4.0.0
+DISTVERSION=		4.0.3
 CATEGORIES=		net
-# Official opensips.org 4.0.0 tree only has ChangeLog so far; use the GitHub tag.
 
 MAINTAINER=		denis@lemire.name
 COMMENT=		Open SIP Server
