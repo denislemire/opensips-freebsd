@@ -1,5 +1,5 @@
 PORTNAME=		opensips
-DISTVERSION=		4.0.3
+DISTVERSION=		4.0.4
 CATEGORIES=		net
 
 MAINTAINER=		denis@lemire.name
