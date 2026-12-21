@@ -1,6 +1,6 @@
 # OpenSIPS FreeBSD port (4.0)
 
-Out-of-tree FreeBSD port for [OpenSIPS](https://www.opensips.org/) **4.0.3**,
+Out-of-tree FreeBSD port for [OpenSIPS](https://www.opensips.org/) **4.0.4**,
 built on EhWS CircleCI (`freebsd.pkg-large-demand` / `freebsd-16-current`) and stored
 as a `.pkg` artifact.
 
@@ -94,4 +94,4 @@ on `main` uses the `ehws-1password-secrets` context. It runs in the shared
 - Upstream `packaging/freebsd` is historical; this port follows the last
   official FreeBSD `net/opensips` (3.0.2, deleted 2020) patterns, refreshed
   for 4.0 OPTIONS and module names.
-- The distfile comes from the upstream [4.0.3 tag](https://github.com/OpenSIPS/opensips/tree/4.0.3).
+- The distfile comes from the upstream [4.0.4 tag](https://github.com/OpenSIPS/opensips/tree/4.0.4).
